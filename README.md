@@ -1,7 +1,6 @@
 # AYTool
 
-Offline CLIs for the Aliyat content pipeline. **Business logic stays in libraries**
-(`AYResource`, `AYStorage`); this module only hosts executables.
+Offline CLIs for the Aliyat content pipeline. Native import, cook and package logic lives in `AYResource` and `AYStorage`.
 
 Audio authoring (2026-10-16): `import_tool` and `project_build_tool` support
 `.performance.json` / `.chart.json` Cook to self-contained `.acb` PCM/event bundles.
@@ -19,6 +18,10 @@ User sample references must be project Assets-relative. See
 | `index_tool` | Scan helper (`IResourceMetaIndex`; not the ship DB) |
 | `project_init_tool` | Create the canonical standalone game project scaffold |
 | `project_build_tool` | Project profile → CMake build + incremental cook cache + loose/Pak staging |
+
+Offline 2D lip sync is available through [lip_sync.py](lip_sync/README.md).
+The standalone Python modules handle mouth timing, analyzer adapters, and
+portable JSON, PNG sequence and MP4 export from existing assets.
 
 ## project_init_tool
 

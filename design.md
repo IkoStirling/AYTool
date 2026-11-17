@@ -31,3 +31,12 @@ recipe from the production codec's seed metadata. It checks Unicode/space paths,
 IDs/namespaces, environment isolation, cache, ordinary failures, repair and
 output override. Each run uses an isolated nonce directory and preserves it
 for inspection. No built-in asset pack or runtime resource format is added.
+
+## Offline 2D lip sync
+
+The lip sync CLI delegates clip-local interval evaluation to a pure Python
+core. Its analyzer adapters exchange local WAV and timed results with
+Rhubarb or MFA. PNG snapshots and an exact audio selection travel with the
+interchange JSON. Export stages the complete media bundle next to the final
+directory before publishing it. The package can run without EngineHost.
+See [the CLI contract](lip_sync/README.md) for authoring and export.
