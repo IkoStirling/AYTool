@@ -34,7 +34,8 @@ def rhubarb_events(raw):
 def mfa_events(raw):
     tiers = [tier for name, tier in raw["tiers"].items()
              if name == "phones" or name.endswith(" - phones")]
-    if len(tiers) != 1 or tiers[0]["type"] != "interval":
+    # MFA's single-file command uses PraatIO's IntervalTier label.
+    if len(tiers) != 1 or tiers[0]["type"] not in ("interval", "IntervalTier"):
         raise ValueError("MFA result must contain one speaker phone interval tier")
     return tiers[0]["entries"]
 
@@ -43,6 +44,7 @@ def map_events(events, project, mapping, backend):
     if not isinstance(mapping, dict) or any(mouth not in project.mouths for mouth in mapping.values()):
         raise ValueError("mapping must map backend labels to known mouth IDs")
     rows = []
+    source_cues = []
     unmapped = set()
     previous_end = 0
     for start, end, label in events:
@@ -63,10 +65,11 @@ def map_events(events, project, mapping, backend):
         else:
             unmapped.add(label)
             mouth = project.rest
+        source_cues.append({"startUs": start_us, "endUs": end_us, "label": label})
         rows.append({"startUs": start_us, "endUs": end_us, "mouthId": mouth})
     if backend == "rhubarb" and unmapped:
         raise ValueError(f"missing Rhubarb mouth mapping: {', '.join(sorted(unmapped))}")
-    return parse_intervals(rows, project.audio.duration_us, project.mouths), sorted(unmapped)
+    return parse_intervals(rows, project.audio.duration_us, project.mouths), source_cues, sorted(unmapped)
 
 
 def analyze(project, args):
@@ -93,18 +96,29 @@ def analyze(project, args):
                 command.extend(["--dialogFile", transcript])
             run([*command, wav])
         else:
+            tokenization = ["--no_tokenization"] if args.mfa_pretokenized else []
             run([args.executable or "mfa", args.mfa_command, wav, transcript,
                  args.dictionary, args.acoustic_model, result,
-                 "--output_format", "json", "--temporary_directory", folder / "mfa"])
+                 "--output_format", "json", "--temporary_directory", folder / "mfa", *tokenization])
         read_events = rhubarb_events if args.backend == "rhubarb" else mfa_events
         events = read_events(read_json(result))
         if not events:
             raise ValueError("analyzer produced no intervals")
-        intervals, unmapped = map_events(events, project, mapping, args.backend)
+        intervals, source_cues, unmapped = map_events(events, project, mapping, args.backend)
         normalized = folder / "analysis.json"
+        if args.input_result is not None:
+            provider = {"source": "import"}
+        elif args.backend == "rhubarb":
+            provider = {"source": "process", "recognizer": args.recognizer}
+        else:
+            provider = {"source": "process", "command": args.mfa_command,
+                        "dictionary": Path(args.dictionary).name,
+                        "acousticModel": Path(args.acoustic_model).name,
+                        "pretokenized": args.mfa_pretokenized}
         write_json(normalized, {
             "format": "AliyatLipSyncAnalysis", "schemaVersion": 1, "audio": identity,
-            "backend": args.backend, "unmappedLabels": unmapped,
+            "backend": args.backend, "provider": provider, "sourceCues": source_cues,
+            "unmappedLabels": unmapped,
             "intervals": [interval.record() for interval in intervals],
         })
         # Publish a complete file without replacing the output of a concurrent job.

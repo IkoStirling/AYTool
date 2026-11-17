@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
 import os
+import shutil
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -98,7 +99,10 @@ class LipSyncTests(unittest.TestCase):
 
         with patch("analysis.run", side_effect=produce_result):
             self.cli("analyze", "--out", analysis, "--mapping", mapping)
-        self.assertEqual(read_json(analysis)["intervals"],
+        actual = read_json(analysis)
+        self.assertEqual(actual["provider"], {"source": "process", "recognizer": "phonetic"})
+        self.assertEqual(actual["sourceCues"], [{"startUs": 400_000, "endUs": 600_000, "label": "D"}])
+        self.assertEqual(actual["intervals"],
                          [{"startUs": 400_000, "endUs": 600_000, "mouthId": "open"}])
         self.cli("validate", "--analysis", analysis)
         self.save_wav(7)
@@ -109,8 +113,9 @@ class LipSyncTests(unittest.TestCase):
         events = mfa_events({"tiers": {"phones": {"type": "interval", "entries": [
             [0.0, 0.1, "sil"], [0.1, 0.2, "a"], [0.2, 0.3, "?"]
         ]}}})
-        intervals, unmapped = map_events(events, project, {"a": "open"}, "mfa")
+        intervals, source_cues, unmapped = map_events(events, project, {"a": "open"}, "mfa")
         self.assertEqual([interval.mouth for interval in intervals], ["rest", "open", "rest"])
+        self.assertEqual([cue["label"] for cue in source_cues], ["sil", "a", "?"])
         self.assertEqual(unmapped, ["?"])
         with self.assertRaisesRegex(ValueError, "missing Rhubarb"):
             map_events(rhubarb_events({"mouthCues": [
@@ -124,7 +129,57 @@ class LipSyncTests(unittest.TestCase):
         write_json(mapping, {"a": "open"})
         self.cli("analyze", "--backend", "mfa", "--input-result", result,
                  "--mapping", mapping, "--out", analysis)
-        self.assertEqual(read_json(analysis)["unmappedLabels"], ["?"])
+        result = read_json(analysis)
+        self.assertEqual(result["unmappedLabels"], ["?"])
+        self.assertEqual(result["provider"], {"source": "import"})
+        self.assertEqual(result["sourceCues"], source_cues)
+
+    def test_real_rhubarb_keeps_the_authored_override_in_export(self):
+        rhubarb = os.getenv("AY_LIP_SYNC_TEST_RHUBARB")
+        speech = os.getenv("AY_LIP_SYNC_TEST_DIALOGUE")
+        if not rhubarb or not speech:
+            self.skipTest("set AY_LIP_SYNC_TEST_RHUBARB and AY_LIP_SYNC_TEST_DIALOGUE")
+        shutil.copyfile(speech, self.audio)
+        self.document["audio"] = {"path": "source.wav"}
+        self.document["overrides"] = [{"startUs": 0, "endUs": 100_000, "mouthId": "rest"}]
+        write_json(self.manifest, self.document)
+        mapping = self.root / "mapping.json"
+        write_json(mapping, {label: "rest" if label == "X" else "open" for label in "ABCDEFGHX"})
+        analysis = self.root / "analysis.json"
+        self.cli("analyze", "--out", analysis, "--mapping", mapping, "--executable", rhubarb)
+        result = read_json(analysis)
+        self.assertTrue(any(row["mouthId"] == "open" for row in result["intervals"]))
+        self.assertEqual(len(result["sourceCues"]), len(result["intervals"]))
+        bundle = self.root / "bundle"
+        self.cli("export", "--out", bundle, "--analysis", analysis, "--format", "json")
+        track = read_json(bundle / "lip-sync.json")
+        self.assertEqual(track["audio"]["pcmSha256"], result["audio"]["pcmSha256"])
+        self.assertEqual(track["intervals"][0]["mouthId"], "rest")
+        self.assertGreaterEqual(track["intervals"][0]["endUs"], 100_000)
+
+    def test_mfa_pretokenized_transcript_uses_the_dictionary_command(self):
+        mapping = self.root / "phones-map.json"
+        analysis = self.root / "mfa.json"
+        transcript = self.root / "transcript.lab"
+        transcript.write_text("一 段 对白", encoding="utf-8")
+        write_json(mapping, {"a": "open"})
+
+        def produce_result(command):
+            self.assertEqual(command[:2], ["mfa", "align_one_legacy"])
+            self.assertEqual(command[3:6], [transcript, "dialect", "model"])
+            self.assertIn("--no_tokenization", command)
+            write_json(command[6], {"tiers": {"phones": {"type": "IntervalTier",
+                                                          "entries": [[0.1, 0.2, "a"]]}}})
+
+        with patch("analysis.run", side_effect=produce_result):
+            self.cli("analyze", "--backend", "mfa", "--transcript", transcript,
+                     "--dictionary", "dialect", "--acoustic-model", "model",
+                     "--mfa-command", "align_one_legacy", "--mfa-pretokenized",
+                     "--mapping", mapping, "--out", analysis)
+        self.assertEqual(read_json(analysis)["provider"], {
+            "source": "process", "command": "align_one_legacy",
+            "dictionary": "dialect", "acousticModel": "model", "pretokenized": True,
+        })
 
     def test_mp4_audio_is_padded_to_the_last_video_frame(self):
         ffmpeg = os.getenv("AY_LIP_SYNC_TEST_FFMPEG")

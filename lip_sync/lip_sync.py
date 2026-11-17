@@ -35,6 +35,8 @@ def main(argv=None):
     analyze_parser.add_argument("--acoustic-model")
     analyze_parser.add_argument("--mfa-command", choices=("align_one", "align_one_legacy"),
                                 default="align_one")
+    analyze_parser.add_argument("--mfa-pretokenized", action="store_true",
+                                 help="pass whitespace-separated dictionary words directly to MFA")
     analyze_parser.add_argument("--out", type=Path, required=True)
 
     validate = commands.add_parser("validate", help="validate project and optional analysis")

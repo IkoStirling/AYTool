@@ -45,8 +45,8 @@ python lip_sync.py export --project project.json --analysis analysis.json --out 
 ```
 
 For a manual track, omit `--analysis`. Rhubarb defaults to its language-agnostic
-`phonetic` recognizer. For English, select `--recognizer pocketSphinx`. A
-UTF-8 `--transcript` can be provided as a Rhubarb dialogue hint. The mapping
+`phonetic` recognizer. For English, use `--recognizer pocketSphinx` and
+optionally supply a UTF-8 `--transcript` as a dialogue hint. The mapping
 is a JSON object from Rhubarb codes to project mouth IDs. For the two-image
 example, `{"A":"rest","B":"open","C":"open","D":"open","E":"open","F":"open","G":"open","H":"open","X":"rest"}`
 is enough to exercise the pipeline. Use distinct artwork and routes for
@@ -59,11 +59,17 @@ python lip_sync.py analyze --project project.json --backend mfa --transcript dia
 ```
 
 Use `--mfa-command align_one_legacy` for MFA versions that expose the
-dictionary-based command under that name. Map the actual phone strings from
+dictionary-based command under that name. Use `--mfa-pretokenized` for a
+transcript whose words are already separated by spaces and match the
+dictionary. For ordinary unsegmented Mandarin text, follow the setup in
+[MFA's Mandarin example](https://montreal-forced-aligner.readthedocs.io/en/stable/first_steps/alignment_example.html).
+Map the actual phone strings from
 the selected model's phone set to project mouth IDs. Unmapped speech labels
 use rest and appear in `unmappedLabels`; common silence labels use rest. The
 adapter expects one phone tier. Generated analysis is tied to the selected
-PCM checksum, source range, rate and channel count.
+PCM checksum, source range, rate and channel count. It records normalized
+backend labels in `sourceCues` alongside the mapped `intervals`, and records
+the recognizer or alignment configuration in `provider`.
 
 Use `--input-result result.json` to import a Rhubarb or MFA result produced
 elsewhere. Its time zero must already match the selected WAV region.
@@ -98,6 +104,11 @@ For the MP4 integration case, set `AY_LIP_SYNC_TEST_FFMPEG` and
 `AY_LIP_SYNC_TEST_FFPROBE` to the executable paths. Set
 `AY_LIP_SYNC_TEST_VIDEO_ENCODER` if that build uses an encoder other than
 `libx264`.
+
+For the Rhubarb integration case, set `AY_LIP_SYNC_TEST_RHUBARB` to a complete
+Rhubarb installation's executable and `AY_LIP_SYNC_TEST_DIALOGUE` to a PCM16
+WAV containing clear speech. The test executes recognition, resolves an
+authored override and verifies the exported track against the selected audio.
 
 Upstream interfaces: [Rhubarb CLI](https://github.com/DanielSWolf/rhubarb-lip-sync)
 and [MFA single-file alignment](https://montreal-forced-aligner.readthedocs.io/en/stable/user_guide/workflows/alignment.html).
