@@ -84,6 +84,22 @@ class LipSyncTests(unittest.TestCase):
                                  (255, 0, 0, 128) if expected == "open" else (0, 0, 255, 255))
         self.assertIn("already exists", self.cli("export", "--out", bundle, exit_code=1))
 
+    def test_export_keeps_windows_device_names_and_case_distinct_as_mouth_ids(self):
+        self.document["mouths"]["NUL"] = self.document["mouths"]["rest"]
+        self.document["mouths"]["Open"] = self.document["mouths"]["rest"]
+        self.document["restMouthId"] = "NUL"
+        self.document["overrides"].extend([
+            {"startUs": 800_000, "endUs": 950_000, "mouthId": "Open"},
+            {"startUs": 950_000, "endUs": 1_000_000, "mouthId": "open"},
+        ])
+        write_json(self.manifest, self.document)
+        bundle = self.root / "portable"
+        self.cli("export", "--out", bundle, "--fps", "20")
+        for index, expected in ((0, (0, 0, 255, 255)), (2, (255, 0, 0, 128)),
+                                (16, (0, 0, 255, 255)), (19, (255, 0, 0, 128))):
+            with Image.open(bundle / "frames" / f"frame_{index:08d}.png") as image:
+                self.assertEqual(image.getpixel((2, 1)), expected)
+
     def test_rhubarb_invocation_normalizes_real_cli_shape_and_checks_audio_identity(self):
         analysis = self.root / "analysis.json"
         mapping = self.root / "mapping.json"
@@ -183,32 +199,37 @@ class LipSyncTests(unittest.TestCase):
 
     def test_mfa_uses_both_stereo_channels_without_changing_exported_audio(self):
         mapping = self.root / "phones-map.json"
-        analysis = self.root / "mfa-stereo.json"
         transcript = self.root / "dialogue.lab"
         transcript.write_text("对白", encoding="utf-8")
         write_json(mapping, {"a": "open"})
-        pcm = b"\x00\x00\x00\x20" * 12_000
-        with wave.open(str(self.audio), "wb") as source:
-            source.setparams((2, 2, 8000, 12000, "NONE", ""))
-            source.writeframes(pcm)
+        for case, pair, expected in (
+            ("right-only", b"\x00\x00\x00\x20", b"\x00\x10"),
+            ("opposite-polarity", b"\x00\x20\x00\xe0", b"\x00\x20"),
+        ):
+            with self.subTest(case=case):
+                pcm = pair * 12_000
+                with wave.open(str(self.audio), "wb") as source:
+                    source.setparams((2, 2, 8000, 12000, "NONE", ""))
+                    source.writeframes(pcm)
 
-        def produce_result(command):
-            with wave.open(str(command[2]), "rb") as prepared:
-                self.assertEqual(prepared.getnchannels(), 1)
-                self.assertEqual(prepared.getnframes(), 8000)
-                self.assertEqual(prepared.readframes(1), b"\x00\x10")
-            write_json(command[6], {"tiers": {"phones": {"type": "IntervalTier",
-                                                          "entries": [[0.1, 0.2, "a"]]}}})
+                def produce_result(command):
+                    with wave.open(str(command[2]), "rb") as prepared:
+                        self.assertEqual(prepared.getnchannels(), 1)
+                        self.assertEqual(prepared.getnframes(), 8000)
+                        self.assertEqual(prepared.readframes(8000), expected * 8000)
+                    write_json(command[6], {"tiers": {"phones": {"type": "IntervalTier",
+                                                                  "entries": [[0.1, 0.2, "a"]]}}})
 
-        with patch("analysis.run", side_effect=produce_result):
-            self.cli("analyze", "--backend", "mfa", "--transcript", transcript,
-                     "--dictionary", "dialect", "--acoustic-model", "model",
-                     "--mapping", mapping, "--out", analysis)
-        bundle = self.root / "stereo-bundle"
-        self.cli("export", "--out", bundle, "--analysis", analysis, "--format", "json")
-        with wave.open(str(bundle / "dialogue.wav"), "rb") as exported:
-            self.assertEqual(exported.getnchannels(), 2)
-            self.assertEqual(exported.readframes(8000), pcm[4000 * 4:])
+                analysis = self.root / f"{case}.json"
+                with patch("analysis.run", side_effect=produce_result):
+                    self.cli("analyze", "--backend", "mfa", "--transcript", transcript,
+                             "--dictionary", "dialect", "--acoustic-model", "model",
+                             "--mapping", mapping, "--out", analysis)
+                bundle = self.root / case
+                self.cli("export", "--out", bundle, "--analysis", analysis, "--format", "json")
+                with wave.open(str(bundle / "dialogue.wav"), "rb") as exported:
+                    self.assertEqual(exported.getnchannels(), 2)
+                    self.assertEqual(exported.readframes(8000), pcm[4000 * 4:])
 
     def test_mp4_audio_is_padded_to_the_last_video_frame(self):
         ffmpeg = os.getenv("AY_LIP_SYNC_TEST_FFMPEG")

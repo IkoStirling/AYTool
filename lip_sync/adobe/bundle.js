@@ -66,14 +66,18 @@ function verifyWav(filename, audio, startFrame) {
              layout.readUInt16LE(18) === 16 &&
              layout.subarray(24, 40).toString("hex") === "0100000000001000800000aa00389b71"));
         const blockBytes = audio.channels * 2;
+        const first = startFrame ?? 0;
+        const requiredBytes = (first + audio.sourceFrameCount) * blockBytes;
         requireValue(pcm && layout.readUInt16LE(2) === audio.channels &&
             layout.readUInt32LE(4) === audio.sampleRate && layout.readUInt16LE(12) === blockBytes &&
-            layout.readUInt16LE(14) === 16 && dataOffset !== undefined &&
-            (startFrame + audio.sourceFrameCount) * blockBytes <= dataLength,
+            layout.readUInt16LE(14) === 16 && dataLength % blockBytes === 0 &&
+            requiredBytes <= dataLength,
         "所选 WAV 的格式或源区间与交换包不匹配。");
+        requireValue(startFrame !== undefined || dataLength === requiredBytes,
+            "交换包里的对白 WAV 长度必须与清单一致。");
         const hash = crypto.createHash("sha256");
         let remaining = audio.sourceFrameCount * blockBytes;
-        let offset = dataOffset + startFrame * blockBytes;
+        let offset = dataOffset + first * blockBytes;
         while (remaining > 0) {
             const count = Math.min(remaining, 65536);
             hash.update(readAt(fd, count, offset));
@@ -100,9 +104,11 @@ function verifyFrame(file, canvas) {
     try {
         const header = readAt(fd, 26, 0);
         requireValue(header.subarray(0, 8).toString("hex") === "89504e470d0a1a0a" &&
+            header.readUInt32BE(8) === 13 &&
             header.toString("ascii", 12, 16) === "IHDR" &&
             header.readUInt32BE(16) === canvas[0] && header.readUInt32BE(20) === canvas[1] &&
-            header[24] === 8 && header[25] === 6, "透明序列必须使用与画布一致的 RGBA PNG。");
+            header[24] === 8 && header[25] === 6,
+        path.basename(file) + " 必须是与画布一致的 RGBA PNG。");
     } finally {
         fs.closeSync(fd);
     }
@@ -133,7 +139,7 @@ function loadBundle(manifest, premiere) {
     requireValue(point(data.canvas, 1, 8192) && point(data.anchor, -8192, 8192),
         "交换包画布或嘴部锚点无效。");
     const wav = asset(root, audio.path, ".wav");
-    verifyWav(wav, audio, 0);
+    verifyWav(wav, audio);
     const packet = {
         name: path.basename(root), canvas: data.canvas, anchor: data.anchor, audio,
         wav, fps, frameCount: data.frameCount
@@ -141,17 +147,16 @@ function loadBundle(manifest, premiere) {
     if (premiere) {
         requireValue(data.media && data.media.pngPattern === "frames/frame_%08d.png",
             "Premiere 需要带透明 PNG 序列的交换包。");
+        const directory = path.join(root, "frames");
         const first = asset(root, "frames/frame_00000000.png", ".png");
-        requireValue(path.dirname(first) === path.join(root, "frames"),
+        requireValue(path.dirname(first) === directory,
             "透明序列必须位于交换包的 frames 文件夹。");
-        const frames = fs.readdirSync(path.dirname(first), { withFileTypes: true })
+        const frames = fs.readdirSync(directory, { withFileTypes: true })
             .filter(entry => /^frame_[0-9]{8}\.png$/.test(entry.name));
         requireValue(frames.length === data.frameCount && frames.every(entry =>
             entry.isFile() && Number(entry.name.slice(6, 14)) < data.frameCount),
         "透明 PNG 有缺帧或帧数与交换包不一致。");
-        verifyFrame(first, data.canvas);
-        verifyFrame(path.join(path.dirname(first),
-            "frame_" + String(data.frameCount - 1).padStart(8, "0") + ".png"), data.canvas);
+        for (const frame of frames) verifyFrame(path.join(directory, frame.name), data.canvas);
         packet.firstFrame = first;
     } else {
         requireValue(data.mouths && Array.isArray(data.intervals), "交换包缺少嘴型素材或时间区间。");
@@ -165,7 +170,7 @@ function loadBundle(manifest, premiere) {
             return { id, file: asset(root, mouth.path, ".png"), pivot: mouth.pivot };
         });
         let previous = 0;
-        packet.cues = [];
+        const cues = [];
         for (const interval of data.intervals) {
             requireValue(interval && interval.startUs === previous &&
                 integer(interval.endUs, previous + 1, data.durationUs) &&
@@ -175,11 +180,12 @@ function loadBundle(manifest, premiere) {
                                     1000000n * BigInt(fps.denominator));
             if (frame >= data.frameCount) continue;
             const cue = [frame, ids.indexOf(interval.mouthId)];
-            const last = packet.cues[packet.cues.length - 1];
-            if (last && last[0] === frame) packet.cues.pop();
-            packet.cues.push(cue);
+            const last = cues[cues.length - 1];
+            if (last && last[0] === frame) cues.pop();
+            cues.push(cue);
         }
         requireValue(previous === data.durationUs, "嘴型区间未覆盖完整音频。");
+        packet.cues = cues.filter((cue, index) => index === 0 || cue[1] !== cues[index - 1][1]);
     }
     return packet;
 }

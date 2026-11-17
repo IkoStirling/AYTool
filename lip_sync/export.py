@@ -50,7 +50,7 @@ def frames(project, track, assets, folder, fps, count, transparent, matte):
                 if not transparent:
                     background = Image.new("RGBA", project.canvas, (*matte, 255))
                     image = Image.alpha_composite(background, image).convert("RGB")
-                pose = poses / f"{mouth_id}.png"
+                pose = poses / f"{len(rendered):02d}.png"
                 image.save(pose)
                 rendered[mouth_id] = pose
             copyfile(rendered[mouth_id], folder / f"frame_{index:08d}.png")

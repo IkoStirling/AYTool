@@ -80,9 +80,39 @@ test("Premiere checks exact cropped source PCM, frame count and relink compatibi
     assert.throws(() => loadBundle(manifest, false), /路径/);
 });
 
+test("bundles reject appended dialogue samples while the original WAV may contain a larger region", t => {
+    const { root, source, manifest } = fixture(t);
+    const packet = loadBundle(manifest, false);
+    verifyWav(source, packet.audio, packet.audio.sourceStartFrame);
+    const filename = path.join(root, "dialogue.wav");
+    const wav = Buffer.concat([fs.readFileSync(filename), Buffer.from([23, 0])]);
+    wav.writeUInt32LE(wav.length - 8, 4);
+    wav.writeUInt32LE(wav.length - 44, 40);
+    fs.writeFileSync(filename, wav);
+    assert.throws(() => loadBundle(manifest, false), /对白/);
+});
+
+test("Premiere detects an invalid middle PNG before import", t => {
+    const { root, data, manifest, save } = fixture(t);
+    data.fps.numerator = 36;
+    data.frameCount = 3;
+    const frames = path.join(root, "frames");
+    const middle = path.join(frames, "frame_00000001.png");
+    const png = fs.readFileSync(middle);
+    fs.writeFileSync(path.join(frames, "frame_00000002.png"), png);
+    png.writeUInt32BE(3, 16);
+    fs.writeFileSync(middle, png);
+    save();
+    assert.throws(() => loadBundle(manifest, true), /frame_00000001\.png/);
+});
+
 test("After Effects resolves holds to exported sample frames", t => {
     const { data, manifest, save } = fixture(t);
     assert.deepEqual(loadBundle(manifest, false).cues, [[0, 0], [1, 1]]);
+    data.intervals[1].mouthId = "open";
+    data.intervals[2].mouthId = "closed";
+    save();
+    assert.deepEqual(loadBundle(manifest, false).cues, [[0, 0]]);
     data.intervals[1].startUs++;
     save();
     assert.throws(() => loadBundle(manifest, false), /空隙/);
@@ -181,7 +211,7 @@ function premiere(bundle) {
         getSpeed: () => 1, isSpeedReversed: () => false,
         projectItem: { nodeId: "wav", getMediaPath: () => bundle.wav }
     };
-    const track = { name: "V2", clips: list("numItems"), isLocked: () => false,
+    const track = { id: 17, name: "V2", clips: list("numItems"), isLocked: () => false,
         overwriteClip(item, seconds) {
             const start = Math.round(seconds * ticksPerSecond);
             this.clips.push({
@@ -214,7 +244,7 @@ function premiere(bundle) {
     };
     context.app = { project, isDocumentOpen: () => true };
     const call = (command, ...args) => context.AliyatLipSync.dispatch(command, args).split("|").map(decodeURIComponent);
-    return { call, sequence, track, dialogue, root, frame };
+    return { call, project, sequence, track, dialogue, root, frame };
 }
 
 test("Premiere positions a cropped 29.97 fps bundle, guards the track and rolls back a failed relink", () => {
@@ -222,15 +252,35 @@ test("Premiere positions a cropped 29.97 fps bundle, guards the track and rolls 
         fps: { numerator: 30000, denominator: 1001 }, frameCount: 59,
         audio: { sourceStartFrame: 88200, sourceFrameCount: 86500, sampleRate: 44100 }
     };
-    const { call, dialogue, sequence, track, root, frame } = premiere(bundle);
+    const { call, project, dialogue, sequence, track, root, frame } = premiere(bundle);
     const [, token] = call("dialogue");
-    assert.equal(call("insert", bundle, token, 0)[0], "ok");
+    assert.deepEqual(call("tracks"), ["ok", "project/seq", "17", "V2"]);
+    const earlierTrack = { id: 31, name: "Another track", clips: { numItems: 0 } };
+    sequence.videoTracks.unshift(earlierTrack);
+    const originalPath = dialogue.projectItem.getMediaPath;
+    dialogue.projectItem.getMediaPath = () => "different.wav";
+    assert.match(call("insert", bundle, token, "17")[1], /changed/);
+    dialogue.projectItem.getMediaPath = originalPath;
+    assert.match(call("insert", bundle, token, "99")[1], /refresh/i);
+    const existingClip = { start: time(7 * frame), end: time(8 * frame) };
+    const originalImport = project.importFiles;
+    project.importFiles = function (...args) {
+        const imported = originalImport.apply(this, args);
+        track.clips.push(existingClip);
+        return imported;
+    };
+    assert.match(call("insert", bundle, token, "17")[1], /empty range/);
+    assert.equal(root.children[0].children.length, 0);
+    assert.deepEqual([...track.clips], [existingClip]);
+    track.clips.pop();
+    project.importFiles = originalImport;
+    assert.equal(call("insert", bundle, token, "17")[0], "ok");
     assert.equal(track.clips[0].start.ticks, String(6 * frame));
     assert.equal(track.clips[0].end.ticks, String(65 * frame));
-    assert.match(call("insert", bundle, token, 0)[1], /empty range/);
+    assert.match(call("insert", bundle, token, "17")[1], /empty range/);
     assert.equal(root.children[0].children.length, 1);
     dialogue.inPoint = time(0);
-    assert.match(call("insert", bundle, token, 0)[1], /changed/);
+    assert.match(call("insert", bundle, token, "17")[1], /changed/);
     const overlay = track.clips[0];
     overlay.inPoint = time(frame);
     overlay.end = time(64 * frame);

@@ -80,9 +80,9 @@
     get("refresh").onclick = () => perform(async () => {
         sequenceId = "";
         track.textContent = "";
-        const [id, ...names] = await callHost("tracks");
-        for (const [index, name] of names.entries()) track.add(new Option(name, index));
-        sequenceId = names.length ? id : "";
+        const [id, ...tracks] = await callHost("tracks");
+        for (let i = 0; i < tracks.length; i += 2) track.add(new Option(tracks[i + 1], tracks[i]));
+        sequenceId = tracks.length ? id : "";
         message(sequenceId ? "选择准备放置嘴层的视频轨。" : "当前序列没有视频轨。");
     });
 
@@ -90,7 +90,7 @@
         const [token, source, currentSequence] = await callHost("dialogue");
         if (currentSequence !== sequenceId) throw new Error("活动序列已切换，请刷新轨道。");
         reader.verifyWav(source, packet.audio, packet.audio.sourceStartFrame);
-        await callHost("insert", packet, token, Number(track.value));
+        await callHost("insert", packet, token, track.value);
         message("嘴层已对齐并插入。");
     });
 

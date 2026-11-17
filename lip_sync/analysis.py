@@ -4,7 +4,9 @@ from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import os
+import struct
 import subprocess
+import wave
 
 from core import MICROS_PER_SECOND, parse_intervals, read_json, write_json
 
@@ -72,6 +74,35 @@ def map_events(events, project, mapping, backend):
     return parse_intervals(rows, project.audio.duration_us, project.mouths), source_cues, sorted(unmapped)
 
 
+def mfa_mono(stereo, mono):
+    # Work from the same PCM snapshot used for the analysis identity.
+    left_energy = right_energy = mixed_energy = 0
+    with wave.open(str(stereo), "rb") as source:
+        def write_mono(channel=None):
+            nonlocal left_energy, right_energy, mixed_energy
+            source.rewind()
+            with wave.open(str(mono), "wb") as target:
+                target.setparams((1, 2, source.getframerate(), source.getnframes(), "NONE", ""))
+                while block := source.readframes(65_536):
+                    pairs = struct.iter_unpack("<hh", block)
+                    if channel is not None:
+                        samples = [pair[channel] for pair in pairs]
+                    else:
+                        samples = []
+                        for left, right in pairs:
+                            mixed = (left + right) // 2
+                            left_energy += left * left
+                            right_energy += right * right
+                            mixed_energy += mixed * mixed
+                            samples.append(mixed)
+                    target.writeframesraw(struct.pack(f"<{len(samples)}h", *samples))
+
+        write_mono()
+        # A strong phase cancellation can erase dialogue that is audible in stereo.
+        if mixed_energy * 10 < max(left_energy, right_energy):
+            write_mono(0 if left_energy >= right_energy else 1)
+
+
 def analyze(project, args):
     mapping = read_json(args.mapping)
     output = args.out.resolve()
@@ -87,8 +118,11 @@ def analyze(project, args):
         folder = Path(temporary)
         wav, result = folder / "clip.wav", folder / "result.json"
         if args.input_result is None:
-            # MFA's single-file text reader aligns only channel one.
-            identity = project.audio.write_clip(wav, mono=args.backend == "mfa")
+            identity = project.audio.write_clip(wav)
+            if args.backend == "mfa" and project.audio.channels == 2:
+                mono = folder / "mono.wav"
+                mfa_mono(wav, mono)
+                wav = mono
         else:
             identity = project.audio.snapshot()
         if args.input_result is not None:

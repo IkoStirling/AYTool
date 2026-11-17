@@ -67,14 +67,29 @@ var AliyatLipSync = (function () {
         return matches[0];
     }
 
+    function sequenceToken(sequence) {
+        return [app.project.documentID, sequence.sequenceID].join("/");
+    }
+
     function clipToken(sequence, clip) {
-        return [app.project.documentID, sequence.sequenceID, clip.nodeId, clip.projectItem.nodeId,
+        return [sequenceToken(sequence), clip.nodeId, clip.projectItem.nodeId,
             clip.start.ticks, clip.end.ticks, clip.inPoint.ticks, clip.outPoint.ticks].join("/");
     }
 
     function pathKey(value) {
         var name = new File(value).fsName;
         return Folder.fs === "Windows" ? name.toLowerCase() : name;
+    }
+
+    function dialogueSource(clip) {
+        requireValue(audiblyNormal(clip), "Use forward dialogue at normal playback speed.");
+        var wav = clip.projectItem.getMediaPath();
+        requireValue(wav && /\.wav$/i.test(wav), "Select the original PCM WAV dialogue clip.");
+        return wav;
+    }
+
+    function dialogueToken(sequence, clip, wav) {
+        return clipToken(sequence, clip) + "/" + pathKey(wav);
     }
 
     function assertMediaPath(item, file) {
@@ -90,6 +105,17 @@ var AliyatLipSync = (function () {
                 throw new Error("Choose a video track with an empty range for this overlay.");
             }
         }
+    }
+
+    function videoTrack(sequence, trackId) {
+        for (var i = 0; i < sequence.videoTracks.numTracks; i++) {
+            var track = sequence.videoTracks[i];
+            if (String(track.id) === trackId) {
+                requireValue(!(track.isLocked && track.isLocked()), "Choose an unlocked video track.");
+                return track;
+            }
+        }
+        throw new Error("The selected video track is unavailable. Refresh the tracks.");
     }
 
     function binForMedia() {
@@ -160,30 +186,27 @@ var AliyatLipSync = (function () {
     var premiere = {
         tracks: function () {
             var sequence = premiereSequence();
-            var values = [sequence.sequenceID];
+            var values = [sequenceToken(sequence)];
             for (var i = 0; i < sequence.videoTracks.numTracks; i++) {
-                values.push(sequence.videoTracks[i].name || "V" + (i + 1));
+                var track = sequence.videoTracks[i];
+                values.push(track.id, track.name || "V" + (i + 1));
             }
             return values;
         },
         dialogue: function () {
             var sequence = premiereSequence();
             var clip = selection(sequence, "audio");
-            requireValue(audiblyNormal(clip), "Use forward dialogue at normal playback speed.");
-            var wav = clip.projectItem.getMediaPath();
-            requireValue(wav && /\.wav$/i.test(wav), "Select the original PCM WAV dialogue clip.");
-            return [clipToken(sequence, clip), wav, sequence.sequenceID];
+            var wav = dialogueSource(clip);
+            return [dialogueToken(sequence, clip, wav), wav, sequenceToken(sequence)];
         },
-        insert: function (bundle, token, trackIndex) {
+        insert: function (bundle, token, trackId) {
             var sequence = premiereSequence();
             var clip = selection(sequence, "audio");
-            requireValue(clipToken(sequence, clip) === token && audiblyNormal(clip),
+            requireValue(dialogueToken(sequence, clip, dialogueSource(clip)) === token,
                 "The selected dialogue changed. Select it again.");
             var placement = positionFor({start: ticks(clip.start.ticks), inPoint: ticks(clip.inPoint.ticks),
                 outPoint: ticks(clip.outPoint.ticks)}, bundle, sequence.timebase);
-            var track = sequence.videoTracks[trackIndex];
-            requireValue(track && !(track.isLocked && track.isLocked()), "Choose an unlocked video track.");
-            assertNoOverlap(track, placement);
+            assertNoOverlap(videoTrack(sequence, trackId), placement);
             var bin = binForMedia();
             requireValue(bin, "Could not create the mouth-overlay media bin.");
             var imported = bin.createBin(bundle.name);
@@ -193,6 +216,8 @@ var AliyatLipSync = (function () {
                 item.setOverrideFrameRate(bundle.fps.numerator / bundle.fps.denominator);
                 assertFrameRate(item, placement.frame);
                 assertMediaExtent(item, placement.end - placement.start);
+                var track = videoTrack(sequence, trackId);
+                assertNoOverlap(track, placement);
                 track.overwriteClip(item, placement.start / ticksPerSecond);
                 var clips = track.clips;
                 for (var i = 0; i < clips.numItems; i++) {
@@ -214,7 +239,12 @@ var AliyatLipSync = (function () {
                 throw new Error("Premiere did not place the overlay. Check whether the target track is locked.");
             } catch (error) {
                 // The bin and its media belong to this import, including any resulting timeline clip.
-                imported.deleteBin();
+                try {
+                    imported.deleteBin();
+                } catch (cleanupError) {
+                    throw new Error(error.message + " Premiere could not remove the new media bin: " +
+                        cleanupError.message);
+                }
                 throw error;
             }
         },

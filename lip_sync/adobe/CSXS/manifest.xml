@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ExtensionManifest Version="7.0" ExtensionBundleId="com.aliyat.lipsync"
-                   ExtensionBundleVersion="0.1.0" ExtensionBundleName="Aliyat Lip Sync"
+                   ExtensionBundleVersion="0.1.1" ExtensionBundleName="Aliyat Lip Sync"
                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
     <ExtensionList>
-        <Extension Id="com.aliyat.lipsync.panel" Version="0.1.0"/>
+        <Extension Id="com.aliyat.lipsync.panel" Version="0.1.1"/>
     </ExtensionList>
     <ExecutionEnvironment>
         <HostList>
