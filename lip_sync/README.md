@@ -114,3 +114,10 @@ authored override and verifies the exported track against the selected audio.
 
 Upstream interfaces: [Rhubarb CLI](https://github.com/DanielSWolf/rhubarb-lip-sync)
 and [MFA single-file alignment](https://montreal-forced-aligner.readthedocs.io/en/stable/user_guide/workflows/alignment.html).
+
+## Adobe 2022 panels
+
+Premiere Pro and After Effects can consume this export through the
+[Aliyat Lip Sync CEP panels](adobe/README.md). Export with `--format png` for
+Premiere Pro. After Effects builds editable mouth changes from the
+interchange track and the copied mouth images.

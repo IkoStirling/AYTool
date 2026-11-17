@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Aliyat Lip Sync</title>
+    <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+    <main>
+        <h1>Aliyat Lip Sync</h1>
+        <section>
+            <button id="open" type="button">选择口型交换包</button>
+            <p id="bundle" class="file">等待选择 lip-sync.json</p>
+        </section>
+        <section id="premiere" hidden>
+            <label for="track">目标视频轨</label>
+            <div class="track">
+                <select id="track" disabled></select>
+                <button type="button" id="refresh">刷新轨道</button>
+            </div>
+            <p>插入时选中原对白 WAV，更新时选中已导入的嘴层。</p>
+            <button class="primary" id="insert" type="button" disabled>对齐并插入嘴层</button>
+            <button id="replace" type="button" disabled>更新所选嘴层</button>
+        </section>
+        <section id="afterEffects" hidden>
+            <button class="primary" id="compose" type="button" disabled>生成可编辑嘴型合成</button>
+        </section>
+        <p id="status" role="status" aria-live="polite"></p>
+    </main>
+    <script src="panel.js"></script>
+</body>
+</html>
