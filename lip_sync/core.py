@@ -7,6 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 import json
 import re
+import struct
 import wave
 
 
@@ -164,8 +165,9 @@ class AudioClip:
         return ceil_div(self.frame_count * fps.numerator, self.sample_rate * fps.denominator)
 
     def snapshot(self, target=None):
-        """Read the selected PCM once, optionally writing the exact clip as a WAV."""
+        """Fingerprint the original PCM while optionally writing a WAV."""
         digest = sha256()
+        mix_to_mono = (target is not None and self.channels == 2 and target.getnchannels() == 1)
         with wave.open(str(self.path), "rb") as audio:
             if (audio.getsampwidth(), audio.getnchannels(), audio.getframerate()) != (
                     2, self.channels, self.sample_rate):
@@ -179,15 +181,19 @@ class AudioClip:
                     raise ValueError("source WAV is truncated in the selected region")
                 digest.update(block)
                 if target is not None:
+                    if mix_to_mono:
+                        pairs = struct.iter_unpack("<hh", block)
+                        block = struct.pack(f"<{count}h", *((left + right) // 2 for left, right in pairs))
                     target.writeframesraw(block)
                 remaining -= count
         return {"sourceStartFrame": self.start_frame, "sourceFrameCount": self.frame_count,
                 "sampleRate": self.sample_rate, "channels": self.channels,
                 "pcmSha256": digest.hexdigest()}
 
-    def write_clip(self, path):
+    def write_clip(self, path, *, mono=False):
+        channels = 1 if mono else self.channels
         with wave.open(str(path), "wb") as target:
-            target.setparams((self.channels, 2, self.sample_rate, self.frame_count, "NONE", ""))
+            target.setparams((channels, 2, self.sample_rate, self.frame_count, "NONE", ""))
             return self.snapshot(target)
 
 

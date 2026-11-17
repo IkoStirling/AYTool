@@ -181,6 +181,35 @@ class LipSyncTests(unittest.TestCase):
             "dictionary": "dialect", "acousticModel": "model", "pretokenized": True,
         })
 
+    def test_mfa_uses_both_stereo_channels_without_changing_exported_audio(self):
+        mapping = self.root / "phones-map.json"
+        analysis = self.root / "mfa-stereo.json"
+        transcript = self.root / "dialogue.lab"
+        transcript.write_text("对白", encoding="utf-8")
+        write_json(mapping, {"a": "open"})
+        pcm = b"\x00\x00\x00\x20" * 12_000
+        with wave.open(str(self.audio), "wb") as source:
+            source.setparams((2, 2, 8000, 12000, "NONE", ""))
+            source.writeframes(pcm)
+
+        def produce_result(command):
+            with wave.open(str(command[2]), "rb") as prepared:
+                self.assertEqual(prepared.getnchannels(), 1)
+                self.assertEqual(prepared.getnframes(), 8000)
+                self.assertEqual(prepared.readframes(1), b"\x00\x10")
+            write_json(command[6], {"tiers": {"phones": {"type": "IntervalTier",
+                                                          "entries": [[0.1, 0.2, "a"]]}}})
+
+        with patch("analysis.run", side_effect=produce_result):
+            self.cli("analyze", "--backend", "mfa", "--transcript", transcript,
+                     "--dictionary", "dialect", "--acoustic-model", "model",
+                     "--mapping", mapping, "--out", analysis)
+        bundle = self.root / "stereo-bundle"
+        self.cli("export", "--out", bundle, "--analysis", analysis, "--format", "json")
+        with wave.open(str(bundle / "dialogue.wav"), "rb") as exported:
+            self.assertEqual(exported.getnchannels(), 2)
+            self.assertEqual(exported.readframes(8000), pcm[4000 * 4:])
+
     def test_mp4_audio_is_padded_to_the_last_video_frame(self):
         ffmpeg = os.getenv("AY_LIP_SYNC_TEST_FFMPEG")
         ffprobe = os.getenv("AY_LIP_SYNC_TEST_FFPROBE")

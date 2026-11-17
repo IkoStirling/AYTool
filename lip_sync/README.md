@@ -70,6 +70,8 @@ adapter expects one phone tier. Generated analysis is tied to the selected
 PCM checksum, source range, rate and channel count. It records normalized
 backend labels in `sourceCues` alongside the mapped `intervals`, and records
 the recognizer or alignment configuration in `provider`.
+MFA alignment averages both stereo channels into a temporary mono WAV. The
+analysis identity and exported WAV retain the original channel layout and PCM.
 
 Use `--input-result result.json` to import a Rhubarb or MFA result produced
 elsewhere. Its time zero must already match the selected WAV region.

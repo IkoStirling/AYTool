@@ -86,7 +86,11 @@ def analyze(project, args):
     with TemporaryDirectory(prefix=".lip-sync-analysis-", dir=output.parent) as temporary:
         folder = Path(temporary)
         wav, result = folder / "clip.wav", folder / "result.json"
-        identity = project.audio.write_clip(wav) if args.input_result is None else project.audio.snapshot()
+        if args.input_result is None:
+            # MFA's single-file text reader aligns only channel one.
+            identity = project.audio.write_clip(wav, mono=args.backend == "mfa")
+        else:
+            identity = project.audio.snapshot()
         if args.input_result is not None:
             result = args.input_result
         elif args.backend == "rhubarb":
