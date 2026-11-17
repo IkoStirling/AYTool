@@ -38,9 +38,7 @@ function readAt(fd, count, position) {
     return buffer;
 }
 
-function verifyWav(filename, audio, startFrame) {
-    const fd = fs.openSync(filename, "r");
-    try {
+function readWav(fd) {
         const header = readAt(fd, 12, 0);
         const end = header.readUInt32LE(4) + 8;
         requireValue(header.toString("ascii", 0, 4) === "RIFF" &&
@@ -65,19 +63,39 @@ function verifyWav(filename, audio, startFrame) {
             (layout.readUInt16LE(0) === 65534 && layout.length === 40 &&
              layout.readUInt16LE(18) === 16 &&
              layout.subarray(24, 40).toString("hex") === "0100000000001000800000aa00389b71"));
-        const blockBytes = audio.channels * 2;
+        const channels = layout && layout.readUInt16LE(2);
+        const blockBytes = channels * 2;
+        const sampleRate = layout && layout.readUInt32LE(4);
+        requireValue(pcm && (channels === 1 || channels === 2) && integer(sampleRate, 1, 384000) &&
+            layout.readUInt16LE(12) === blockBytes && layout.readUInt16LE(14) === 16 &&
+            dataLength > 0 && dataLength % blockBytes === 0,
+        "请选择单声道或立体声的 16 位 PCM WAV。");
+        return { channels, sampleRate, blockBytes, dataOffset, frameCount: dataLength / blockBytes };
+}
+
+function inspectWav(filename) {
+    const fd = fs.openSync(filename, "r");
+    try {
+        return readWav(fd);
+    } finally {
+        fs.closeSync(fd);
+    }
+}
+
+function verifyWav(filename, audio, startFrame) {
+    const fd = fs.openSync(filename, "r");
+    try {
+        const wav = readWav(fd);
         const first = startFrame ?? 0;
-        const requiredBytes = (first + audio.sourceFrameCount) * blockBytes;
-        requireValue(pcm && layout.readUInt16LE(2) === audio.channels &&
-            layout.readUInt32LE(4) === audio.sampleRate && layout.readUInt16LE(12) === blockBytes &&
-            layout.readUInt16LE(14) === 16 && dataLength % blockBytes === 0 &&
-            requiredBytes <= dataLength,
+        const end = first + audio.sourceFrameCount;
+        requireValue(wav.channels === audio.channels && wav.sampleRate === audio.sampleRate &&
+            end <= wav.frameCount,
         "所选 WAV 的格式或源区间与交换包不匹配。");
-        requireValue(startFrame !== undefined || dataLength === requiredBytes,
+        requireValue(startFrame !== undefined || end === wav.frameCount,
             "交换包里的对白 WAV 长度必须与清单一致。");
         const hash = crypto.createHash("sha256");
-        let remaining = audio.sourceFrameCount * blockBytes;
-        let offset = dataOffset + first * blockBytes;
+        let remaining = audio.sourceFrameCount * wav.blockBytes;
+        let offset = wav.dataOffset + first * wav.blockBytes;
         while (remaining > 0) {
             const count = Math.min(remaining, 65536);
             hash.update(readAt(fd, count, offset));
@@ -190,4 +208,4 @@ function loadBundle(manifest, premiere) {
     return packet;
 }
 
-module.exports = { loadBundle, verifyWav, matchingReplacement };
+module.exports = { loadBundle, verifyWav, matchingReplacement, inspectWav, asset };

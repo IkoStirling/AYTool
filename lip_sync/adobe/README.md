@@ -1,6 +1,6 @@
 # Aliyat Lip Sync · Adobe 2022 面板
 
-适用于 Premiere Pro 22.x 和 After Effects 22.x，使用 CEP 11。面板在本地读取 AYTool 口型工具导出的 `lip-sync.json`。请保留交换包中的 WAV、嘴图及透明帧的目录结构。0.1.1 可直接读取已有的 v1 交换包。
+适用于 Premiere Pro 22.x 和 After Effects 22.x，使用 CEP 11。0.2.0 可以在宿主中制作、保存和更新口型项目。开发包内置 AYTool 的口型脚本。请在 **工具路径** 指定带 Pillow 的 Python 3.11+，或使用系统中可直接找到的 `python`。
 
 ## Windows 开发安装
 
@@ -10,21 +10,25 @@
 
 [Adobe CEP 11 开发安装说明](https://github.com/Adobe-CEP/CEP-Resources/blob/master/CEP_11.x/Documentation/CEP%2011.1%20HTML%20Extension%20Cookbook.md#development-machine-setup)
 
-## Premiere Pro
+## 在面板制作口型
 
-1. 用 AYTool 的 `export --format png` 导出口型包。让 Premiere 序列帧率与包一致，使用相同画布尺寸可保持原有嘴部坐标。
-2. 选中时间线上的原始 PCM16 WAV 对白。可裁剪对白，保留的源范围须覆盖整个口型包，播放速度须为 100% 正向。
-3. 在面板打开 `lip-sync.json`，点击 **刷新轨道** 并选择一条在该范围内空闲且解锁的视频轨。点击 **对齐并插入嘴层**。非整帧的起点会对齐到最近的视频帧。轨道顺序变动时，面板仍使用所选轨道。若轨道已删除，刷新后再选择。
-4. 修正嘴型时，从 AYTool 导出到新目录。选中已有嘴层，再打开新包并点击 **更新所选嘴层**。保留旧包，直至替换成功。新旧包须使用相同对白源区间、画布、帧率和帧数。素材在该项目中须只被一个时间线片段使用。
+1. 点 **新建**。在时间线选中按原速播放的 PCM16 WAV，点 **使用时间线所选对白**，自动填入源入点、出点、画布和帧率。也可以点击 **选择 WAV** 后填写参数。29.97 fps 使用 `30000/1001`。
+2. 用 **添加 PNG** 批量引用嘴图，设置每张图的定位点和默认嘴型。可选参考立绘会按画布尺寸显示，点击预览画布或输入坐标设置角色嘴部锚点。生成的透明嘴层与参考立绘分开。
+3. 使用 **手工标注** 时直接添加区间。自动分析可选 Rhubarb 或 MFA，并在 **工具路径** 设置对应程序。给嘴图填写发音标签，Rhubarb 可用 `A`–`H`、`X`，同一张嘴图可对应多个标签。MFA 还需要选择台词、词典和声学模型。分析完成后可从识别列表把区间加入手修，手修时间以所选对白源范围为零点。
+4. 保存时选一个用于口型项目的文件夹。面板保存配置及素材引用，并将外部素材复制到项目目录。重新打开该目录里的 `project.json` 可继续编辑。已写入 Adobe 工程的媒体位于项目的 `.aliyat-lip-sync` 目录，归档时请带上整个口型项目。
 
-导入后是一段透明叠加片段。逐嘴型修正写入 AYTool 项目后重新导出。如果 Premiere 拒绝自动导入，可手动选择 `frames/frame_00000000.png` 并勾选 **图像序列**，通过 **修改 → 解释素材** 设为交换包帧率，再将片段放到原对白时间线起点加上口型包源入点与对白源入点的差值。包中源入点的秒数为 `audio.sourceStartFrame / audio.sampleRate`。
+## 写入 Premiere Pro
 
-[Adobe PNG 序列导入说明](https://helpx.adobe.com/premiere/desktop/organize-media/import-files/import-images-as-image-sequence.html)
+在时间线选中原对白，点 **刷新轨道**，选择角色底图上方的空闲轨道，再点 **对齐并插入嘴层**。面板会生成透明序列并对齐到最近的视频帧。修改后选中旧嘴层，点 **更新所选嘴层** 即可重新生成并替换。替换保留片段位置和裁剪，要求新旧对白源区间、画布、帧率和帧数一致，素材在当前项目中只使用一次。
 
-## After Effects
+## 写入 After Effects
 
-在面板选择 `lip-sync.json`，然后点击 **生成可编辑嘴型合成**。输出合成同时包含已裁剪对白和嘴型预合成。展开嘴型层的 **时间重映射** 编辑保持关键帧。面板仅在采样到的嘴型发生变化时建立新的关键帧。预合成的每一帧对应一个嘴型，可以独立调整嘴图、锚点和位置。
+在当前合成选中原对白 WAV 层，点 **对齐到当前合成**。面板加入与原对白对齐的透明嘴层预合成，并静音预合成内的对白。也可以点 **生成可编辑合成**，在独立合成中同时查看裁剪对白和嘴型。展开生成合成中的 **Mouth poses → 时间重映射** 可编辑保持关键帧。
+
+两种宿主均可通过 **已有交换包** 导入过去生成的 v1 包。
 
 ## 回归测试
 
-在插件源码目录使用 Node.js 18+ 运行 `node --test test_adobe.js`。覆盖 PCM 裁剪和导出长度校验、缺帧和画布不一致、分数帧率对齐、目标轨变更与冲突、替换回滚和 AE 的帧采样。
+在插件源码目录使用 Node.js 18+ 运行 `node --test test_adobe.js test_author.js`。将 `AY_LIP_SYNC_TEST_PYTHON` 指向可运行的 Python 以测试实际生成，另可配置 `AY_LIP_SYNC_TEST_RHUBARB` 和 `AY_LIP_SYNC_TEST_DIALOGUE` 测试自动分析和复用。
+
+使用 `pwsh -File package.ps1 -Out <目标 ZIP>` 构建开发包。

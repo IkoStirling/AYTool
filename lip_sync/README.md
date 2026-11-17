@@ -119,7 +119,8 @@ and [MFA single-file alignment](https://montreal-forced-aligner.readthedocs.io/e
 
 ## Adobe 2022 panels
 
-Premiere Pro and After Effects can consume this export through the
-[Aliyat Lip Sync CEP panels](adobe/README.md). Export with `--format png` for
-Premiere Pro. After Effects builds editable mouth changes from the
-interchange track and the copied mouth images.
+The [Aliyat Lip Sync CEP panel](adobe/README.md) can author and save the
+project inside Premiere Pro or After Effects. It invokes the same CLI to
+analyze dialogue and build a compatible bundle before creating a timeline
+overlay. Existing command-line projects and interchange packages can also be
+opened in the panel.

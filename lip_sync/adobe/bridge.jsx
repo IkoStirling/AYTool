@@ -197,7 +197,9 @@ var AliyatLipSync = (function () {
             var sequence = premiereSequence();
             var clip = selection(sequence, "audio");
             var wav = dialogueSource(clip);
-            return [dialogueToken(sequence, clip, wav), wav, sequenceToken(sequence)];
+            return [dialogueToken(sequence, clip, wav), wav, sequenceToken(sequence),
+                ticks(clip.inPoint.ticks) / ticksPerSecond, ticks(clip.outPoint.ticks) / ticksPerSecond,
+                sequence.timebase, sequence.frameSizeHorizontal, sequence.frameSizeVertical];
         },
         insert: function (bundle, token, trackId) {
             var sequence = premiereSequence();
@@ -293,12 +295,53 @@ var AliyatLipSync = (function () {
         }
     };
 
-    function makeComp(bundle) {
+    function aeDialogue() {
+        var comp = app.project && app.project.activeItem;
+        requireValue(comp && comp instanceof CompItem, "Open an After Effects composition first.");
+        var selected = comp.selectedLayers;
+        var layer;
+        for (var i = 0; i < selected.length; i++) {
+            var item = selected[i];
+            if (item.source && item.source.file && /\.wav$/i.test(item.source.file.fsName)) {
+                requireValue(!layer, "Select one dialogue WAV layer.");
+                layer = item;
+            }
+        }
+        requireValue(layer && layer.stretch === 100 && !layer.timeRemapEnabled,
+            "Select one WAV layer at its original playback speed.");
+        var wav = layer.source.file.fsName;
+        var token = [comp.id, layer.index, layer.startTime, layer.inPoint, layer.outPoint, pathKey(wav)].join("/");
+        return { comp: comp, token: token, wav: wav, start: layer.startTime,
+            sourceIn: Math.max(0, layer.inPoint - layer.startTime),
+            sourceOut: layer.outPoint - layer.startTime };
+    }
+
+    function alignAe(bundle, token) {
+        var target = aeDialogue();
+        requireValue(target.token === token, "The selected dialogue changed. Select it again.");
+        var frame = target.comp.frameDuration;
+        requireValue(Math.abs(frame * ticksPerSecond - frameTicks(bundle)) < 10000,
+            "The composition and mouth layer must use the same frame rate.");
+        var audio = bundle.audio;
+        var sourceStart = audio.sourceStartFrame / audio.sampleRate;
+        var sourceEnd = (audio.sourceStartFrame + audio.sourceFrameCount) / audio.sampleRate;
+        requireValue(sourceStart >= target.sourceIn - 1 / audio.sampleRate &&
+            sourceEnd <= target.sourceOut + 1 / audio.sampleRate,
+        "The selected dialogue must contain the source range in this project.");
+        target.position = Math.max(0, Math.round((target.start + sourceStart) / frame) * frame);
+        requireValue(target.position + bundle.frameCount * frame <= target.comp.duration + 0.000001,
+            "Extend the active composition to fit the complete mouth layer.");
+        return target;
+    }
+
+    function makeComp(bundle, token) {
         requireValue(app.project, "Open an After Effects project first.");
         var fps = bundle.fps.numerator / bundle.fps.denominator;
         var duration = bundle.frameCount / fps;
         requireValue(fps <= 99 && duration <= 10800, "Frame rate or duration exceeds After Effects limits.");
+        var target = token ? alignAe(bundle, token) : null;
         var created = [];
+        var placed;
         function own(item) {
             created.push(item);
             return item;
@@ -348,9 +391,21 @@ var AliyatLipSync = (function () {
                 remap.setInterpolationTypeAtKey(key, KeyframeInterpolationType.HOLD, KeyframeInterpolationType.HOLD);
             }
             layer.outPoint = comp.duration;
-            comp.openInViewer();
+            if (target) {
+                placed = target.comp.layers.add(comp);
+                placed.startTime = target.position;
+                placed.inPoint = target.position;
+                placed.outPoint = target.position + comp.duration;
+                placed.audioEnabled = false;
+                target.comp.openInViewer();
+            } else {
+                comp.openInViewer();
+            }
             return [comp.name, remap.numKeys];
         } catch (error) {
+            if (placed) {
+                try { placed.remove(); } catch (ignoredLayer) { /* Continue removing owned project items. */ }
+            }
             for (var owned = created.length - 1; owned >= 0; owned--) {
                 try { created[owned].remove(); } catch (ignored) { /* Continue removing owned items. */ }
             }
@@ -363,7 +418,12 @@ var AliyatLipSync = (function () {
     return {
         dispatch: function (command, args) {
             return result(function () {
-                if (command === "makeComp") return makeComp(args[0]);
+                if (command === "makeComp") return makeComp(args[0], args[1]);
+                if (command === "aeDialogue") {
+                    var target = aeDialogue();
+                    return [target.token, target.wav, target.comp.id, target.sourceIn, target.sourceOut,
+                        Math.round(target.comp.frameDuration * ticksPerSecond), target.comp.width, target.comp.height];
+                }
                 requireValue(Object.prototype.hasOwnProperty.call(premiere, command), "Unknown panel command.");
                 return premiere[command].apply(null, args);
             });

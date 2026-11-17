@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ExtensionManifest Version="7.0" ExtensionBundleId="com.aliyat.lipsync"
-                   ExtensionBundleVersion="0.1.1" ExtensionBundleName="Aliyat Lip Sync"
+                   ExtensionBundleVersion="0.2.0" ExtensionBundleName="Aliyat Lip Sync"
                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
     <ExtensionList>
-        <Extension Id="com.aliyat.lipsync.panel" Version="0.1.1"/>
+        <Extension Id="com.aliyat.lipsync.panel" Version="0.2.0"/>
     </ExtensionList>
     <ExecutionEnvironment>
         <HostList>
@@ -19,15 +19,18 @@
                 <Resources>
                     <MainPath>./index.html</MainPath>
                     <ScriptPath>./bridge.jsx</ScriptPath>
-                    <CEFCommandLine><Parameter>--enable-nodejs</Parameter></CEFCommandLine>
+                    <CEFCommandLine>
+                        <Parameter>--enable-nodejs</Parameter>
+                        <Parameter>--allow-file-access-from-files</Parameter>
+                    </CEFCommandLine>
                 </Resources>
                 <Lifecycle><AutoVisible>true</AutoVisible></Lifecycle>
                 <UI>
                     <Type>Panel</Type>
                     <Menu>Aliyat Lip Sync</Menu>
                     <Geometry>
-                        <Size><Height>360</Height><Width>352</Width></Size>
-                        <MinSize><Height>284</Height><Width>255</Width></MinSize>
+                        <Size><Height>648</Height><Width>400</Width></Size>
+                        <MinSize><Height>284</Height><Width>290</Width></MinSize>
                     </Geometry>
                 </UI>
             </DispatchInfo>

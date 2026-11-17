@@ -8,24 +8,135 @@
 </head>
 <body>
     <main>
-        <h1>Aliyat Lip Sync</h1>
-        <section>
-            <button id="open" type="button">选择口型交换包</button>
-            <p id="bundle" class="file">等待选择 lip-sync.json</p>
-        </section>
-        <section id="premiere" hidden>
-            <label for="track">目标视频轨</label>
-            <div class="track">
-                <select id="track" disabled></select>
-                <button type="button" id="refresh">刷新轨道</button>
+        <header>
+            <h1>Aliyat Lip Sync</h1>
+            <div class="bar">
+                <button id="new" type="button">新建</button>
+                <button id="open-project" type="button">打开项目</button>
+                <button id="save" type="button">保存</button>
             </div>
-            <p>插入时选中原对白 WAV，更新时选中已导入的嘴层。</p>
-            <button class="primary" id="insert" type="button" disabled>对齐并插入嘴层</button>
-            <button id="replace" type="button" disabled>更新所选嘴层</button>
-        </section>
-        <section id="afterEffects" hidden>
-            <button class="primary" id="compose" type="button" disabled>生成可编辑嘴型合成</button>
-        </section>
+            <p id="project-name" class="file">未保存项目</p>
+        </header>
+        <fieldset id="controls">
+            <details open>
+                <summary>对白与画布</summary>
+                <div class="content">
+                    <div class="bar">
+                        <button id="use-dialogue" type="button">使用时间线所选对白</button>
+                        <button id="choose-wav" type="button">选择 WAV</button>
+                    </div>
+                    <p id="audio-name" class="file">请选择对白</p>
+                    <div class="pair">
+                        <label>源入点（秒）<input id="source-in" type="number" min="0" step="0.000001"></label>
+                        <label>源出点（秒）<input id="source-out" type="number" min="0" step="0.000001" placeholder="文件结尾"></label>
+                    </div>
+                    <div class="pair">
+                        <label>画布宽<input id="width" type="number" min="1" max="8192"></label>
+                        <label>画布高<input id="height" type="number" min="1" max="8192"></label>
+                        <label>锚点 X<input id="anchor-x" type="number"></label>
+                        <label>锚点 Y<input id="anchor-y" type="number"></label>
+                    </div>
+                    <label>序列帧率<input id="fps" inputmode="decimal" placeholder="24 或 30000/1001"></label>
+                </div>
+            </details>
+            <details open>
+                <summary>嘴型图片</summary>
+                <div class="content">
+                    <div class="bar">
+                        <button id="mouth-add" type="button">添加 PNG</button>
+                        <label>默认嘴型 <select id="rest"></select></label>
+                    </div>
+                    <div id="mouths"></div>
+                <div class="bar">
+                    <button id="reference-pick" type="button">选择参考立绘</button>
+                    <button id="reference-clear" type="button">移除参考立绘</button>
+                </div>
+                <p id="reference-name" class="file"></p>
+                    <label>预览嘴型 <select id="preview-pose"></select></label>
+                    <canvas id="preview" width="480" height="220" aria-label="画布与嘴型预览，点击设置锚点"></canvas>
+                    <p class="hint">在预览画布上点击可设置嘴部锚点。</p>
+                </div>
+            </details>
+            <details open>
+                <summary>对白分析与手修</summary>
+                <div class="content">
+                    <label>分析来源
+                        <select id="backend">
+                            <option value="manual">手工标注</option>
+                            <option value="rhubarb">Rhubarb</option>
+                            <option value="mfa">MFA</option>
+                        </select>
+                    </label>
+                    <div id="analyzer" hidden>
+                        <button id="transcript-pick" type="button">选择台词</button>
+                        <button id="transcript-clear" type="button">清除</button>
+                        <p id="transcript-name" class="file"></p>
+                        <div id="mfa" hidden>
+                            <label>词典路径或名称<input id="dictionary"></label>
+                        <button id="dictionary-pick" type="button">选择词典</button>
+                            <label>声学模型路径或名称<input id="model"></label>
+                        <button id="model-pick" type="button">选择模型</button>
+                            <label class="check"><input id="pretokenized" type="checkbox"> 台词已按词典分词</label>
+                        </div>
+                        <button id="analyze" type="button">分析对白</button>
+                        <p id="analysis-info" class="hint"></p>
+                        <details id="analysis-review" class="tool-settings" hidden>
+                            <summary>查看并修正识别区间</summary>
+                            <div class="content">
+                                <div id="analysis-cues"></div>
+                                <div class="bar">
+                                    <button id="analysis-prev" type="button">上一页</button>
+                                    <span id="analysis-page"></span>
+                                    <button id="analysis-next" type="button">下一页</button>
+                                </div>
+                            </div>
+                        </details>
+                    </div>
+                    <details class="tool-settings">
+                        <summary>工具路径</summary>
+                        <div class="content">
+                            <label>Python 3.11+（含 Pillow）</label>
+                            <div class="bar"><input id="python" placeholder="默认使用 python"><button data-tool="python" type="button">浏览</button></div>
+                            <label>Rhubarb</label>
+                            <div class="bar"><input id="rhubarb" placeholder="默认使用 rhubarb"><button data-tool="rhubarb" type="button">浏览</button></div>
+                            <label>MFA</label>
+                            <div class="bar"><input id="mfa-path" placeholder="默认使用 mfa"><button data-tool="mfa-path" type="button">浏览</button></div>
+                        </div>
+                    </details>
+                    <p class="hint">手修区间以所选对白范围的起点为 0 秒，优先于自动分析。</p>
+                    <div id="overrides"></div>
+                    <button id="override-add" type="button">添加手修区间</button>
+                </div>
+            </details>
+            <details open>
+                <summary>写入 Adobe 时间线</summary>
+                <div class="content">
+                    <section id="premiere" hidden>
+                        <label for="track">目标视频轨</label>
+                        <div class="bar">
+                            <select id="track"></select>
+                            <button id="refresh" type="button">刷新轨道</button>
+                        </div>
+                        <div class="bar">
+                            <button class="primary" id="insert" type="button">对齐并插入嘴层</button>
+                            <button id="replace" type="button">更新所选嘴层</button>
+                        </div>
+                    </section>
+                    <section id="after-effects" hidden>
+                        <div class="bar">
+                            <button class="primary" id="place" type="button">对齐到当前合成</button>
+                            <button id="compose" type="button">生成可编辑合成</button>
+                        </div>
+                    </section>
+                    <details class="tool-settings">
+                        <summary>已有交换包</summary>
+                        <button id="open-bundle" type="button">选择 lip-sync.json</button>
+                        <button id="use-project" type="button">使用当前项目</button>
+                        <p id="bundle-name" class="file"></p>
+                    </details>
+                </div>
+            </details>
+        </fieldset>
         <p id="status" role="status" aria-live="polite"></p>
     </main>
     <script src="panel.js"></script>
