@@ -39,7 +39,7 @@ int main(int argc, char* argv[]) {
             }
             ++i;
             std::string arg = argv[i];
-            size_t colonPos = arg.find(':');
+            size_t colonPos = arg.find(':', arg.size() >= 3 && arg[1] == ':' && arg.find(':', 2) != std::string::npos ? 2 : 0);
             if (colonPos == std::string::npos) {
                 std::cerr << "Error: -a argument must be in format 'filePath:entryName'\n";
                 return 1;
@@ -95,7 +95,8 @@ int main(int argc, char* argv[]) {
     int addedCount = 0;
     for (const auto& [filePath, entryName] : filesToAdd) {
         if (!writer->addFile(filePath, entryName)) {
-            std::cerr << "Warning: failed to add '" << filePath << "'\n";
+            std::cerr << "Error: failed to add '" << filePath << "'\n";
+            return 1;
         } else {
             std::cout << "Added: " << entryName << "\n";
             ++addedCount;
