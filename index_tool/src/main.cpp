@@ -2,6 +2,8 @@
 #include <string>
 #include <vector>
 #include <cstring>
+#include <filesystem>
+#include <cctype>
 #include "AYStorage/IResourceMetaIndex.h"
 
 using namespace ayt::storage;
@@ -48,8 +50,10 @@ int main(int argc, char* argv[]) {
             }
             ++i;
             std::string arg = argv[i];
-            size_t colonPos = arg.find(':');
-            if (colonPos == std::string::npos) {
+            size_t colonPos = arg.rfind(':');
+            if (colonPos == std::string::npos || colonPos == 0 || colonPos + 1 == arg.size() ||
+                (colonPos == 1 && std::isalpha(static_cast<unsigned char>(arg[0])) &&
+                 (arg[2] == '/' || arg[2] == '\\'))) {
                 std::cerr << "Error: -a argument must be in format 'path:type'\n";
                 return 1;
             }
@@ -71,6 +75,14 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    for (const auto& dir : dirsToScan) {
+        std::error_code ec;
+        if (!std::filesystem::is_directory(dir, ec)) {
+            std::cerr << "Error: cannot scan directory " << dir << "\n";
+            return 1;
+        }
+    }
+
     // Create resource meta index
     auto index = IResourceMetaIndex::create(outputPath);
     if (!index) {
@@ -81,12 +93,18 @@ int main(int argc, char* argv[]) {
     // Scan directories
     for (const auto& dir : dirsToScan) {
         std::cout << "Scanning: " << dir << " (recursive=" << recursive << ")\n";
-        index->scanDirectory(dir, recursive);
+        if (!index->scanDirectoryChecked(dir, recursive)) {
+            std::cerr << "Error: scan failed for " << dir << "\n";
+            return 1;
+        }
     }
 
     // Add individual resources
     for (const auto& [path, type] : resourcesToAdd) {
-        index->addResource(path, type, 0, 0);
+        if (!index->addResourceChecked(path, type, 0, 0)) {
+            std::cerr << "Error: unable to index " << path << "\n";
+            return 1;
+        }
         std::cout << "Added: " << path << " (" << type << ")\n";
     }
 
