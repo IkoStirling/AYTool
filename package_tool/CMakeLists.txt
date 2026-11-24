@@ -19,3 +19,8 @@ target_link_libraries(${TOOL_NAME} PRIVATE
 if(MSVC)
     target_compile_options(${TOOL_NAME} PRIVATE /utf-8)
 endif()
+if(BUILD_TESTING)
+    add_test(NAME PackageToolInputs COMMAND "${CMAKE_COMMAND}"
+        "-DTOOL=$<TARGET_FILE:package_tool>" "-DROOT=${CMAKE_CURRENT_BINARY_DIR}/input-test"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/Inputs.cmake")
+endif()
