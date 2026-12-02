@@ -78,6 +78,7 @@ static void printUsage(const char* exe)
         << "                     meshes, materials, textures, or helper geometry\n"
         << "  --no-character     Do not require Mesh+Skeleton for FBX cache hits\n"
         << "  --stop-on-error    Abort batch after first failure\n"
+        << "  --source-asset-root <dir>   Dependency root for direct imports\n"
         << "  --cook-textures    Release cook: BC7+mips to .txr (default: dev\n"
         << "                     mode — textures referenced raw as .png/.jpg)\n"
         << "                     Also honors env AY_IMPORT_COOK_TEXTURES=1\n"
@@ -126,6 +127,7 @@ static int runImportTool(int argc, char* argv[])
 
     std::vector<std::string> inputs;
     std::string outDir;
+    std::string sourceAssetRoot;
     std::string projectRoot;
     std::string recipeId;
     bool listRecipes = false;
@@ -166,6 +168,14 @@ static int runImportTool(int argc, char* argv[])
         }
         if (std::strcmp(a, "--out") == 0) {
             outDir = need("--out");
+            continue;
+        }
+        if (std::strcmp(a, "--source-asset-root") == 0) {
+            sourceAssetRoot = need("--source-asset-root");
+            if (sourceAssetRoot.empty()) {
+                std::cerr << "Error: --source-asset-root requires a nonempty path\n";
+                return 1;
+            }
             continue;
         }
         if (std::strcmp(a, "--force") == 0) {
@@ -304,6 +314,7 @@ static int runImportTool(int argc, char* argv[])
                                        : IConverter::LoadOption::Full;
             opts.cookTextures = cookTextures || envTrue("AY_IMPORT_COOK_TEXTURES");
             opts.sourceCoordinates = sourceCoordinates;
+            opts.sourceAssetRoot = sourceAssetRoot;
         }
         opts.sourcePath = inputs[0];
         opts.outputDir = outDir;
@@ -339,6 +350,7 @@ static int runImportTool(int argc, char* argv[])
     batch.cookTextures = cookTextures
         || envTrue("AY_IMPORT_COOK_TEXTURES");
     batch.sourceCoordinates = sourceCoordinates;
+    batch.sourceAssetRoot = sourceAssetRoot;
 
     std::cout << "[import_tool] batch count=" << batch.sourcePaths.size()
               << " out=" << batch.outputDir << "\n";

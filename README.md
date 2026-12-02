@@ -77,6 +77,10 @@ Aligns with `EditorShellDemo` / `EditorPlayRuntime::resolvePersistentCacheRoot()
 
 Core API: `AYResource/ImportJob.h` → `importAsset()` / `importAssetBatch()`.
 
+Direct single and batch imports accept `--source-asset-root <dir>` for content
+that resolves references from an asset root, such as audio charts. Recipe mode
+uses the root stored in the recipe.
+
 With particle authoring enabled, `.pfx` imports validate the effect and
 its texture closure, preserve its Assets-relative filename and rewrite texture
 paths. Use `--cook-textures` for publishing (lossless RGBA8 `.txr` + mipmaps);
